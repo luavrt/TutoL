@@ -1,0 +1,37 @@
+# Dependências
+node_modules/
+
+# Variáveis de ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Arquivos de segurança
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Builds
+dist/
+build/
+coverage/
+
+# Vercel
+.vercel/
+
+# Logs
+*.log
+
+# Arquivos temporários
+*.tmp
+*.bak
+
+# Arquivos do sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
