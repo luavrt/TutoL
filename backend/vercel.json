@@ -1,0 +1,6 @@
+{
+  "functions": {
+    "api/index.js": { "supportsCancellation": true }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}
