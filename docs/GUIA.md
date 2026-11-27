@@ -1,7 +1,5 @@
 # Guia passo a passo — TutoL (React + Express + Neon + IA)
 
-Prazo do edital: **04/12/2026**. Hoje é 25/11, então são ~9 dias. Siga a ordem: primeiro funcionar, depois embelezar.
-
 ## 0. Decisão: começar do zero (recomendado)
 O projeto atual tem tudo num `server.js` com memória em RAM e HTML puro. Para virar React com front/back separados, é mais rápido **começar uma estrutura nova** e reaproveitar só as ideias (nome, cores `#0030FF`, `#011159`, `#0073FF`, missão do agente). O edital chama isso de **Caminho B** (React/Vite + Node/Express), e exige que o backend também esteja online por HTTPS.
 
