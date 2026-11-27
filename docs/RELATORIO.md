@@ -1,115 +1,95 @@
-# TutoL — Relatório técnico
+# TutoL — Relatório técnico do Projeto Integrador
 
-**Projeto Integrador de Desenvolvimento Web para IA e Banco de Dados**  
-**Apresentação:** Luany Vitoria Nunes Ferreira  
-**Prazo do edital:** 4 de dezembro de 2026
+**Disciplinas** — Desenvolvimento Web para IA e Banco de Dados  
+**Responsável** — Luany Vitoria Nunes Ferreira  
+**Prazo de entrega** — 4 de dezembro de 2026
 
-O edital prevê grupos de três integrantes. A apresentação está planejada para uma pessoa e depende de confirmação dos docentes sobre o formato individual e o critério de colaboração no GitHub.
+## 1. Problema e objetivo
 
-## Problema, público e escopo
+Estudantes que recorrem a ferramentas digitais para tirar dúvidas precisam conseguir retomar explicações anteriores e acompanhar a evolução dos estudos por matéria. O TutoL reúne essas duas tarefas em uma aplicação web. O estudante pode abrir conversas por assunto, consultar o histórico e registrar horas de estudo e notas de avaliações fictícias.
 
-Estudantes precisam recuperar explicações anteriores e acompanhar o estudo por matéria. O TutoL oferece conversas organizadas por assunto com histórico persistente e um painel para registrar avaliações. O fluxo central vai da autenticação à criação de uma conversa, à resposta em streaming e à consulta posterior do histórico. **Meu desempenho** permite conferir um segundo fluxo completo de cadastro, consulta, edição e exclusão.
+O fluxo principal começa com a entrada na aplicação. Em seguida, o estudante cria uma conversa, envia uma dúvida, acompanha a resposta do tutor e pode consultar o histórico em outro momento. A área **Meu desempenho** oferece um segundo fluxo completo, com cadastro, consulta, edição e exclusão de avaliações. Paginação das mensagens, recuperação de senha e testes automatizados ficaram fora do escopo desta versão.
 
-## Fluxo e arquitetura
+## 2. Arquitetura e implementação
 
-O esquema de telas abaixo foi reconstruído a partir da aplicação atual.
+O frontend usa **React, Vite e React Router**. A interface oferece login, cadastro, tutor e painel de desempenho. Os formulários validam campos obrigatórios e limites, enquanto as telas apresentam estados de carregamento, vazio, sucesso e erro. O CSS adapta o menu e os formulários a telas estreitas.
 
-```mermaid
-flowchart LR
-    A["Entrar ou cadastrar"] --> B["Tutor IA · lista de conversas, histórico e campo de mensagem"]
-    B --> C["Nova conversa por assunto"]
-    C --> D["Enviar dúvida · acompanhar resposta ou parar geração"]
-    D --> B
-    B <--> E["Meu desempenho · filtro, formulário, indicadores e registros"]
-```
+O backend usa **Node.js e Express**. O React envia requisições HTTP à API, que valida entradas e consulta o PostgreSQL no Neon com SQL parametrizado. As áreas privadas exigem um token de sessão JWT. As consultas e operações de alteração são vinculadas ao usuário autenticado. No cadastro de conta, o servidor verifica o token do Google e armazena a senha em formato de hash com bcrypt.
 
-1. O React chama a API Express por HTTP. As rotas privadas autentificam a sessão e restringem a consulta aos registros do usuário.
-2. A API valida os campos e executa consultas parametrizadas no PostgreSQL do Neon.
-3. No chat, o backend combina o assunto da conversa com o histórico recente e consulta a Groq. Se ocorrer falha antes da transmissão de texto, o Gemini pode ser acionado. Os fragmentos chegam ao navegador por SSE.
-4. Ao concluir, a API grava as mensagens e atualiza a conversa. Se o cancelamento for registrado primeiro, a resposta é descartada. O status é compartilhado no Postgres para que o cancelamento funcione entre instâncias da API.
+| Fluxo | Rotas principais | Resultado |
+|---|---|---|
+| Autenticação | `/api/auth/registrar`, `/api/auth/login` e `/api/auth/me` | Cadastro, entrada e recuperação da sessão. |
+| Conversas | `GET` e `POST /api/conversas`, `PATCH` e `DELETE /api/conversas/:id` | Lista, cria, renomeia ou exclui conversas. |
+| Tutor | `GET` e `POST /api/conversas/:id/mensagens` | Consulta o histórico e transmite a resposta do tutor em tempo real. |
+| Desempenho | `GET` e `POST /api/desempenho`, `PATCH` e `DELETE /api/desempenho/:id` | Consulta, cadastra, edita ou exclui avaliações. |
+| Saúde da API | `GET /api/saude` | Verifica se a API consegue consultar o banco. |
 
-Mais detalhes em [rotas do backend](../backend/src/routes/) e [integração de IA](../backend/src/ia.js).
+## 3. Modelo relacional e persistência
 
-## Modelo relacional
+O esquema em `sql/schema.sql` define cinco entidades e quatro chaves estrangeiras.
 
-```mermaid
-erDiagram
-    USUARIOS ||--o{ CONVERSAS : possui
-    CONVERSAS ||--o{ MENSAGENS : contém
-    CONVERSAS ||--o{ GERACOES_CHAT : acompanha
-    USUARIOS ||--o{ DESEMPENHO : registra
+| Entidade | Chave primária e relacionamento | Função |
+|---|---|---|
+| `usuarios` | `id` | Identifica contas e mantém a unicidade de nome de usuário e e-mail. |
+| `conversas` | `id`. A FK `usuario_id` referencia `usuarios`. | Organiza as dúvidas de cada usuário por assunto. |
+| `mensagens` | `id`. A FK `conversa_id` referencia `conversas`. | Guarda perguntas, respostas e o provedor utilizado. |
+| `geracoes_chat` | `(conversa_id, id)`. A FK `conversa_id` referencia `conversas`. | Registra o estado de cada geração para coordenar a conclusão e o cancelamento. |
+| `desempenho` | `id`. A FK `usuario_id` referencia `usuarios`. | Guarda matéria, horas de estudo, nota e data da avaliação. |
 
-    USUARIOS {
-        bigint id PK
-        varchar username
-    }
-    CONVERSAS {
-        bigint id PK
-        bigint usuario_id FK
-        varchar titulo
-        varchar assunto
-    }
-    MENSAGENS {
-        bigint id PK
-        bigint conversa_id FK
-        varchar papel
-        text conteudo
-        varchar provedor
-    }
-    GERACOES_CHAT {
-        bigint conversa_id PK, FK
-        uuid id PK
-        text estado
-    }
-    DESEMPENHO {
-        bigint id PK
-        bigint usuario_id FK
-        varchar materia
-        numeric horas_estudadas
-        numeric nota
-        date data_avaliacao
-    }
-```
+Uma pessoa pode ter várias conversas e avaliações. Cada conversa pode ter várias mensagens e gerações. O banco restringe as notas ao intervalo de 0 a 10, exige horas não negativas e controla os valores permitidos para os papéis das mensagens e os estados das gerações. A exclusão de uma conversa remove as mensagens e gerações vinculadas. Na interface, a ação exige confirmação.
 
-A chave composta de `geracoes_chat` identifica a geração dentro da conversa. Restrições `CHECK` preservam os papéis das mensagens e os estados da geração, além dos limites aplicáveis aos registros de desempenho. O [schema completo](../sql/schema.sql) contém as restrições e os índices, e o [seed](../sql/seed.sql) fornece dados fictícios para demonstração.
+Os registros de desempenho são consultados pela API ao abrir o painel. Depois de cadastrar, editar ou excluir uma avaliação, o frontend atualiza a listagem. As capturas E2 mostram uma avaliação de Física com 3 horas e nota 8,00 na interface e na consulta ao Neon, onde aparece com o ID 9. As imagens também mostram confirmações de edição e exclusão. A sequência contínua de cadastro, consulta ao banco, recarga e reabertura ainda precisa ser registrada para a entrega.
 
-## Consultas e análise do índice
+## 4. Consultas SQL e análise do índice
 
-- **Consulta 1, JOIN e agregação.** Conta as mensagens por conversa. O `LEFT JOIN` inclui conversas sem mensagens e a contagem usa o identificador da mensagem para que elas apareçam com zero.
-- **Consulta 2, filtro e agregação.** Considera apenas mensagens do assistente e conta as respostas de cada provedor.
-- **Índice composto.** `idx_mensagens_conversa` usa `(conversa_id, id)` porque o histórico filtra pela conversa e ordena as mensagens pelo identificador. Na captura anterior, o Postgres fez `Seq Scan` e `Sort`. Na posterior, fez `Index Scan` com o índice composto, sem um nó separado de ordenação. O resultado descreve a consulta e a amostra testadas.
+A primeira consulta de `sql/consultas.sql` usa `LEFT JOIN` entre `conversas` e `mensagens` para contar as mensagens por conversa. A contagem usa `COUNT(m.id)`, de modo que conversas sem mensagens possam aparecer com zero. A captura E3 mostra uma variante dessa consulta, que também junta a tabela `usuarios` e retorna três conversas da conta fictícia `demo`, cada uma com mil mensagens na base de teste.
 
-Para reproduzir a comparação, use uma base de testes com dados fictícios. O schema de instalação já cria o índice, então a primeira medição deve ser feita em uma cópia de teste onde ele ainda não exista. Em seguida, crie o índice e repita a mesma consulta para o mesmo identificador. Confira as [consultas SQL](../sql/consultas.sql) e as [capturas E3 e E4](evidencias/README.md).
+A segunda consulta seleciona mensagens com `papel = 'assistant'`, agrupa por `provedor` e ordena o total de respostas. Ela permite consultar quantas respostas ficaram registradas para cada provedor. A consulta está documentada no SQL. O pacote traz a captura do JOIN, enquanto o resultado da segunda consulta ficou sem captura.
 
-## Uso da IA e limites
+O índice `idx_mensagens_conversa` combina `(conversa_id, id)` para atender à busca do histórico por conversa e à ordenação pelo identificador. As capturas E4 mostram o `EXPLAIN ANALYZE` da mesma consulta para a conversa de ID 8. Antes do índice, o PostgreSQL fez uma leitura sequencial (`Seq Scan`) seguida de ordenação (`Sort`). Depois, usou o índice (`Index Scan`) e dispensou a etapa separada de ordenação. A conclusão se limita à consulta e à amostra testadas.
 
-O tutor auxilia em dúvidas de estudo e retoma o assunto e o contexto recente da conversa. Uma entrada de demonstração apropriada é “Como resolvo 2x + 3 = 11? Explique uma etapa por vez”. Registre a resposta obtida na interface como E5. O benefício a mostrar é o estudante conseguir acompanhar e revisar cada etapa. A interface orienta a conferir resultados importantes. O botão **Parar** interrompe o fluxo do TutoL, e o provedor remoto ainda pode continuar processando a requisição já iniciada.
+Para reproduzir o experimento, use uma base descartável com os dados fictícios de `sql/seed.sql`. Como o script de criação já inclui o índice, a primeira medição deve ocorrer em uma cópia de teste em que ele ainda não exista. A conversa escolhida precisa conter mensagens, e seu ID deve ser mantido nas duas medições.
 
-O painel pode estimar uma nota com regressão linear quando há dados suficientes. A projeção depende do histórico disponível e não estabelece uma relação de causa entre horas de estudo e nota.
+## 5. Inteligência artificial
 
-## Validações e evidências
+O tutor ajuda o estudante a avançar em uma dúvida específica. Por exemplo, para a pergunta *Como resolvo 2x + 3 = 11? Explique uma etapa por vez*, o comportamento esperado é orientar o estudante a isolar a incógnita e conferir o resultado. Essa pergunta é um exemplo para a demonstração. A evidência E5 deverá mostrar a resposta efetivamente recebida na interface.
 
-O build Vite foi executado em memória com o carregamento de arquivos de ambiente desabilitado. Dez arquivos JavaScript do backend passaram pela checagem de sintaxe. A lógica do cancelamento também foi exercitada anteriormente com integrações simuladas para cancelamento antecipado, durante o streaming, na gravação e após a conclusão.
+O backend verifica se a conversa pertence ao usuário e envia ao provedor o assunto, até 20 mensagens anteriores e a pergunta atual. A Groq é a integração principal. O Gemini pode ser acionado se a primeira tentativa falhar antes de entregar texto. A resposta chega em fragmentos por eventos enviados pelo servidor. Ao concluir a geração, a API grava a dúvida e a resposta. Se o cancelamento for registrado primeiro, a geração é descartada pela aplicação.
 
-O [índice de evidências E1–E6](evidencias/README.md) descreve as capturas presentes e identifica o que deve ser produzido no GitHub e no endereço publicado.
+A interface avisa que a IA pode errar e recomenda conferir informações importantes. O botão **Parar** interrompe o fluxo no TutoL. Uma requisição já iniciada no provedor ainda pode continuar sendo processada. A estimativa de nota no painel é calculada separadamente por regressão linear e depende da quantidade e da qualidade dos registros disponíveis.
 
-## Roteiro da defesa individual
+## 6. Reprodução e publicação
+
+Para executar localmente, prepare uma base PostgreSQL com `sql/schema.sql` e, para demonstração, carregue `sql/seed.sql` em uma base de testes. O projeto indica Node.js 22.12 ou superior, ou Node.js 24. Configure as variáveis conforme `backend/.env.example` e `frontend/.env.example`, instale as dependências com `npm ci` nas duas pastas e execute `npm run dev` em cada uma. A verificação inicial da API fica em `/api/saude`.
+
+A publicação foi prevista em dois projetos na Vercel, um para o frontend e outro para a API, a partir do mesmo repositório. O frontend deve receber a URL HTTPS da API em `VITE_API_URL`. O backend deve autorizar a origem publicada em `FRONTEND_URL`, e o cadastro com Google depende da configuração da origem no cliente OAuth. As credenciais do banco, da sessão e dos provedores de IA pertencem ao ambiente privado do backend. A cópia de entrega precisa ser conferida, pois a versão analisada do ZIP contém um `backend/.env` preenchido.
+
+As URLs efetivas do GitHub, do frontend publicado e da API ainda precisam ser registradas no README. O material identifica uma responsável e prevê defesa individual. A adequação desse formato à regra de trio e ao critério de colaboração depende de confirmação dos docentes.
+
+## 7. Evidências e limites dos testes
+
+| Evidência | Situação na versão analisada |
+|---|---|
+| **E1 · GitHub e histórico** | Pendente. O ZIP inclui histórico Git local com um autor. Faltam o endereço do repositório acessível aos docentes e a captura do histórico publicado. |
+| **E2 · CRUD e persistência** | Parcial. Há capturas de cadastro, edição, exclusão, consulta no Neon e painel com dados. Falta registrar a recarga e reabertura com o mesmo dado identificável. |
+| **E3 · Integridade e JOIN** | Evidenciada pelo esquema, pelo diagrama relacional e pela consulta executada no Neon. |
+| **E4 · Índice e plano** | Evidenciada pelo SQL, pela justificativa e pelas capturas dos planos antes e depois. |
+| **E5 · IA real** | Pendente. Falta capturar a pergunta e a resposta recebida do provedor, com explicação do benefício para o estudante. |
+| **E6 · Produção e qualidade** | Parcial. Há capturas de login, menu e desempenho em largura móvel. Faltam URL pública e registro de carregamento ou erro em produção. |
+
+A documentação do pacote registra uma execução anterior do build Vite em memória e testes de cancelamento com integrações simuladas. A revisão desta versão confirmou a sintaxe de dez arquivos JavaScript do backend e dois do frontend. A checagem não cobriu JSX, não repetiu o build e não executou a aplicação, as consultas SQL ou os serviços externos. Também ficaram sem validação direta a navegação por teclado e o fluxo completo do tutor em celular.
+
+## 8. Roteiro da defesa
 
 | Tempo | Demonstração |
-| --- | --- |
-| 0:00–1:00 | Apresentar Luany Vitoria Nunes Ferreira, o público estudantil e o objetivo do TutoL. |
-| 1:00–3:30 | Abrir a aplicação publicada, cadastrar ou editar uma avaliação fictícia, recarregar e conferir o registro. Mostrar o caminho React → API → Postgres → tela. |
-| 3:30–5:00 | Enviar uma dúvida ao tutor, explicar o contexto enviado, conferir a resposta e mostrar o botão Parar em um segundo envio. |
-| 5:00–6:30 | Mostrar o diagrama, três entidades do fluxo principal, as duas FKs correspondentes, a consulta com JOIN e as capturas do EXPLAIN. |
-| 6:30–8:00 | Mostrar GitHub, a organização do repositório, a publicação e as evidências E1–E6. |
-| 8:00–9:00 | Reservar tempo para perguntas sobre persistência, validação, IA e limites. |
+|---|---|
+| 0:00–1:00 | Apresentar o público, o problema e o objetivo do TutoL. |
+| 1:00–3:30 | Cadastrar uma avaliação fictícia, consultar o mesmo registro no banco e recarregar a página para confirmar que ele permanece disponível. |
+| 3:30–5:00 | Enviar uma dúvida ao tutor, mostrar a resposta e explicar quais dados foram usados. |
+| 5:00–6:30 | Apresentar o modelo relacional, executar ou mostrar o JOIN e comparar os planos do EXPLAIN. |
+| 6:30–8:00 | Mostrar o GitHub, o endereço publicado e as evidências com a configuração privada preservada. |
+| 8:00–9:00 | Responder perguntas sobre persistência, validação, segurança e limites da IA. |
 
-## Publicação e submissão
+## 9. Conclusão
 
-- [ ] Confirmar com os docentes a apresentação individual e como será avaliado o requisito de colaboração.
-- [ ] Inicializar o Git, criar um único repositório com `frontend/`, `backend/`, `sql/` e `docs/` e disponibilizar o acesso aos docentes. Produzir E1 com o histórico real de commits.
-- [ ] Conferir os exemplos de configuração sem valores privados e verificar, antes do primeiro commit, que somente os arquivos planejados serão versionados.
-- [ ] Preparar o banco de produção. Se já estiver instalado, confira os objetos existentes e aplique apenas o DDL que faltar, incluindo `geracoes_chat` para o cancelamento.
-- [ ] Importar o mesmo repositório na Vercel como dois projetos, com diretórios raiz `backend` e `frontend`. Configurar as variáveis de cada projeto, as origens públicas e o OAuth. Verificar `/api/saude` no backend publicado.
-- [ ] Registrar no README as URLs efetivas de GitHub, frontend e API. Testar em aba anônima, com dados fictícios, o CRUD, a recarga, a pergunta ao tutor, o botão Parar e a navegação por teclado em desktop e celular.
-- [ ] Completar E2 e E6 com a validação no endereço público. Capturar E5 na interface com entrada e saída reais. Conferir as legendas, inserir no relatório os arquivos coletados e ensaiar a defesa.
+O TutoL reúne um tutor por assunto com histórico persistente e um painel de avaliações. O código e as evidências sustentam a modelagem relacional, o CRUD e a análise do índice. Para concluir a comprovação acadêmica, falta demonstrar o fluxo central no endereço público, registrar a resposta real do tutor e a persistência após recarga, disponibilizar o GitHub aos docentes e confirmar o formato da defesa.
